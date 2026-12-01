@@ -78,14 +78,22 @@ export default function Activate() {
     e.preventDefault();
     setError('');
     if (form.password !== form.confirm) { setError(t('activate.errorMatch')); return; }
+    // Mismas reglas que validatePassword() del backend. Antes solo se miraba la
+    // longitud: el servidor rechazaba la contraseña sin mayúscula o sin número y
+    // aquí se mostraba "el enlace no es válido", así que el paciente creía que
+    // el enlace estaba roto.
     if (form.password.length < 8) { setError(t('activate.errorLength')); return; }
+    if (!/[A-Z]/.test(form.password)) { setError(t('activate.errorUpper')); return; }
+    if (!/[0-9]/.test(form.password)) { setError(t('activate.errorNumber')); return; }
     setLoading(true);
     try {
       // El servidor activa la cuenta y setea la cookie httpOnly automáticamente
       await api.post('/auth/activar', { token, password: form.password });
       setStep(2);
-    } catch {
-      setError(t('activate.errorToken'));
+    } catch (err) {
+      const msg = err.response?.data?.error;
+      // Solo es un problema del enlace si el servidor lo dice; si no, mostrar su motivo.
+      setError(!msg || /token/i.test(msg) ? t('activate.errorToken') : msg);
     } finally {
       setLoading(false);
     }
@@ -183,6 +191,9 @@ export default function Activate() {
                 className="field-input"
                 placeholder={t('activate.placeholder')}
               />
+              <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
+                {t('activate.passwordRules')}
+              </p>
             </div>
             <div>
               <label className="block text-sm font-medium mb-1" style={{ color: 'var(--brand)' }}>

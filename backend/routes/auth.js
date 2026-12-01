@@ -146,7 +146,7 @@ router.post('/invitar-paciente', verifyToken, requireAdmin, async (req, res) => 
     const activationToken = jwt.sign(
       { id: data.user.id, email, type: 'activacion' },
       process.env.JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: `${ACTIVACION_MAX_DIAS}d` }
     );
 
     await sendWelcomeEmail(email, nombre, activationToken, idioma, conGuia);
@@ -157,34 +157,45 @@ router.post('/invitar-paciente', verifyToken, requireAdmin, async (req, res) => 
   }
 });
 
+// Días que vale un enlace de activación mientras la cuenta no se haya activado.
+// /activar lo comprueba con `iat` (el `exp` del JWT se ignora); al activarse la
+// cuenta el enlace deja de servir.
+const ACTIVACION_MAX_DIAS = 60;
+
+// Firma un enlace de activación nuevo y manda el email de bienvenida en el
+// idioma del paciente. Lo usan el botón de la ficha y /activar cuando recibe un
+// enlace demasiado antiguo.
+async function reenviarActivacion(userId, conGuia) {
+  const { data: user, error } = await supabase
+    .from('users')
+    .select('id, email, nombre_completo, idioma_preferido')
+    .eq('id', userId)
+    .eq('role', 'paciente')
+    .single();
+  if (error || !user) return null;
+  const activationToken = jwt.sign(
+    { id: user.id, email: user.email, type: 'activacion' },
+    process.env.JWT_SECRET,
+    { expiresIn: `${ACTIVACION_MAX_DIAS}d` }
+  );
+  await sendWelcomeEmail(user.email, user.nombre_completo, activationToken, user.idioma_preferido, conGuia);
+  return user;
+}
+
 // ── Admin reenvía la invitación a un paciente que aún no ha activado su cuenta ─
-// El enlace de activación caduca a los 7 días y volver a invitar falla porque
-// el email ya existe en Supabase Auth: aquí se firma un token nuevo y se manda
-// otra vez el email de bienvenida, en el idioma del paciente.
+// Volver a invitar falla porque el email ya existe en Supabase Auth: aquí se
+// firma un token nuevo y se manda otra vez el email de bienvenida.
 router.post('/reenviar-invitacion/:userId', verifyToken, requireAdmin, async (req, res) => {
   const conGuia = req.body?.con_guia !== false;
   try {
-    const { data: user, error } = await supabase
-      .from('users')
-      .select('id, email, nombre_completo, idioma_preferido')
-      .eq('id', req.params.userId)
-      .eq('role', 'paciente')
-      .single();
-    if (error || !user) return res.status(404).json({ error: 'Paciente no encontrado' });
-
-    const { data: authData, error: authError } = await supabase.auth.admin.getUserById(user.id);
-    if (authError) return res.status(400).json({ error: 'No se pudo comprobar la cuenta' });
-    if (authData.user?.email_confirmed_at) {
+    const { data: authData, error: authError } = await supabase.auth.admin.getUserById(req.params.userId);
+    if (authError || !authData?.user) return res.status(404).json({ error: 'Paciente no encontrado' });
+    if (authData.user.email_confirmed_at) {
       return res.status(400).json({ error: 'Este paciente ya ha activado su cuenta' });
     }
 
-    const activationToken = jwt.sign(
-      { id: user.id, email: user.email, type: 'activacion' },
-      process.env.JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    await sendWelcomeEmail(user.email, user.nombre_completo, activationToken, user.idioma_preferido, conGuia);
+    const user = await reenviarActivacion(req.params.userId, conGuia);
+    if (!user) return res.status(404).json({ error: 'Paciente no encontrado' });
     await audit(req, 'resend_invitation', 'auth', user.id);
     res.json({ message: 'Invitación reenviada', email: user.email });
   } catch (err) {
@@ -203,20 +214,55 @@ router.post('/activar', authLimiter, async (req, res) => {
   const pwError = validatePassword(password);
   if (pwError) return res.status(400).json({ error: pwError });
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    // Solo un token de activación puede establecer la contraseña aquí. Rechazar
-    // tokens de sesión (con `role`) o de otro flujo (`password_reset`, `2fa_pending`)
-    // cierra la confusión de tokens. Se aceptan los antiguos sin `type` por
-    // compatibilidad con invitaciones aún en circulación.
-    if (decoded.role || (decoded.type && decoded.type !== 'activacion')) {
-      return res.status(400).json({ error: 'Token inválido o expirado' });
+    // La firma sí se exige; la caducidad del JWT no. Los pacientes abrían a menudo
+    // el email de bienvenida antiguo (Gmail agrupa los reenvíos en la misma
+    // conversación) y les salía "enlace caducado". Ahora el enlace vale mientras
+    // la cuenta no esté activada, con un tope de ACTIVACION_MAX_DIAS desde que se
+    // emitió, y deja de valer en cuanto se activa (ver más abajo).
+    decoded = jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true });
+  } catch (err) {
+    console.warn('[activar] token rechazado:', err.message);
+    return res.status(400).json({ error: 'Token inválido o expirado', code: 'token_invalido' });
+  }
+
+  // Solo un token de activación puede establecer la contraseña aquí. Rechazar
+  // tokens de sesión (con `role`) o de otro flujo (`password_reset`, `2fa_pending`)
+  // cierra la confusión de tokens. Se aceptan los antiguos sin `type` por
+  // compatibilidad con invitaciones aún en circulación.
+  if (decoded.role || (decoded.type && decoded.type !== 'activacion')) {
+    return res.status(400).json({ error: 'Token inválido o expirado', code: 'token_invalido' });
+  }
+
+  try {
+    const { data: authData, error: authError } = await supabase.auth.admin.getUserById(decoded.id);
+    if (authError || !authData?.user) {
+      console.warn('[activar] usuario no encontrado:', decoded.id, authError?.message);
+      return res.status(400).json({ error: 'No se pudo activar la cuenta', code: 'cuenta_no_encontrada' });
+    }
+
+    // Enlace de un solo uso: si la cuenta ya está activada, no puede volver a
+    // fijar la contraseña (para eso está "¿Olvidaste tu contraseña?").
+    if (authData.user.email_confirmed_at) {
+      return res.status(400).json({ error: 'Tu cuenta ya está activada. Entra con tu email y contraseña.', code: 'ya_activada' });
+    }
+
+    // Enlace demasiado antiguo: en vez de dejar al paciente bloqueado, se le
+    // manda uno nuevo automáticamente.
+    const emitidoHaceDias = (Date.now() / 1000 - (decoded.iat || 0)) / 86400;
+    if (emitidoHaceDias > ACTIVACION_MAX_DIAS) {
+      await reenviarActivacion(decoded.id, false);
+      return res.status(400).json({ error: 'Enlace antiguo: te hemos enviado uno nuevo por email', code: 'enlace_reenviado' });
     }
 
     const { error } = await supabase.auth.admin.updateUserById(decoded.id, {
       password, email_confirm: true,
     });
-    if (error) return res.status(400).json({ error: 'No se pudo activar la cuenta' });
+    if (error) {
+      console.error('[activar] Supabase rechazó la activación:', decoded.id, error.message);
+      return res.status(400).json({ error: 'No se pudo activar la cuenta', code: 'supabase', detalle: error.message });
+    }
 
     const jwtToken = jwt.sign(
       { id: decoded.id, email: decoded.email, role: 'paciente' },
@@ -225,9 +271,13 @@ router.post('/activar', authLimiter, async (req, res) => {
     );
 
     setSessionCookie(res, jwtToken);
+    await audit(req, 'account_activated', 'auth', decoded.id);
     res.json({ message: 'Cuenta activada correctamente' });
-  } catch {
-    res.status(400).json({ error: 'Token inválido o expirado' });
+  } catch (err) {
+    // Antes este catch decía "token inválido o expirado" ante CUALQUIER fallo
+    // (p. ej. Supabase caído) y el paciente creía que el enlace estaba mal.
+    console.error('[activar]', err.message);
+    res.status(500).json({ error: 'Error interno del servidor', code: 'servidor' });
   }
 });
 

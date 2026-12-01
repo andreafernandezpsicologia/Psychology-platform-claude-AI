@@ -73,7 +73,7 @@ const T = {
       created: 'Tu cuenta en Studio Renacer ha sido creada por Andrea.',
       setPassword: 'Haz clic en el botón para establecer tu contraseña y acceder a tu espacio:',
       activate: 'Activar mi cuenta',
-      expires: 'El enlace caduca en 7 días.',
+      expires: 'El enlace es válido durante 60 días. Si tienes varios emails de bienvenida, usa el más reciente.',
       guideNote: 'Te adjunto una guía en PDF con todo lo que necesitas saber: cómo activar tu cuenta, pedir cita, unirte a la videollamada y preparar tu sesión. Cualquier duda, escríbeme.',
     },
     reminder: {
@@ -173,7 +173,7 @@ const T = {
       created: 'Your Studio Renacer account has been created by Andrea.',
       setPassword: 'Click the button to set your password and access your space:',
       activate: 'Activate my account',
-      expires: 'The link expires in 7 days.',
+      expires: 'The link is valid for 60 days. If you have several welcome emails, use the most recent one.',
       guideNote: 'I’m attaching a PDF guide with everything you need to know: how to activate your account, book a session, join the video call and get ready for your session. Any questions, just write to me.',
     },
     reminder: {
@@ -273,7 +273,7 @@ const T = {
       created: 'Din konto hos Studio Renacer er oprettet af Andrea.',
       setPassword: 'Klik på knappen for at oprette din adgangskode og få adgang til dit rum:',
       activate: 'Aktivér min konto',
-      expires: 'Linket udløber om 7 dage.',
+      expires: 'Linket er gyldigt i 60 dage. Har du flere velkomstmails, så brug den nyeste.',
       guideNote: 'Jeg vedhæfter en PDF-guide med alt, du har brug for at vide: hvordan du aktiverer din konto, bestiller en tid, deltager i videoopkaldet og gør klar til din session. Har du spørgsmål, så skriv til mig.',
     },
     reminder: {

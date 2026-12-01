@@ -86,14 +86,31 @@ export default function Activate() {
     if (!/[A-Z]/.test(form.password)) { setError(t('activate.errorUpper')); return; }
     if (!/[0-9]/.test(form.password)) { setError(t('activate.errorNumber')); return; }
     setLoading(true);
+    // El backend (Render, plan gratuito) se duerme tras 15 min sin uso y la primera
+    // petición puede fallar mientras arranca. Eso NO es un problema del enlace:
+    // se reintenta sola unas cuantas veces antes de mostrar nada.
+    const activar = () => api.post('/auth/activar', { token, password: form.password }, { timeout: 60000 });
+    const esFalloServidor = (err) => !err.response || err.response.status >= 500;
     try {
-      // El servidor activa la cuenta y setea la cookie httpOnly automáticamente
-      await api.post('/auth/activar', { token, password: form.password });
+      let intento = 0;
+      for (;;) {
+        try {
+          // El servidor activa la cuenta y setea la cookie httpOnly automáticamente
+          await activar();
+          break;
+        } catch (err) {
+          if (!esFalloServidor(err) || ++intento >= 4) throw err;
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }
       setStep(2);
     } catch (err) {
-      const msg = err.response?.data?.error;
-      // Solo es un problema del enlace si el servidor lo dice; si no, mostrar su motivo.
-      setError(!msg || /token/i.test(msg) ? t('activate.errorToken') : msg);
+      const { code, error: msg } = err.response?.data || {};
+      if (esFalloServidor(err)) setError(t('activate.errorServer'));
+      else if (code === 'enlace_reenviado') setError(t('activate.errorResent'));
+      else if (code === 'ya_activada') setError(t('activate.errorAlreadyActive'));
+      else if (code === 'token_invalido') setError(t('activate.errorToken'));
+      else setError(msg || t('activate.errorServer'));
     } finally {
       setLoading(false);
     }

@@ -157,6 +157,42 @@ router.post('/invitar-paciente', verifyToken, requireAdmin, async (req, res) => 
   }
 });
 
+// ── Admin reenvía la invitación a un paciente que aún no ha activado su cuenta ─
+// El enlace de activación caduca a los 7 días y volver a invitar falla porque
+// el email ya existe en Supabase Auth: aquí se firma un token nuevo y se manda
+// otra vez el email de bienvenida, en el idioma del paciente.
+router.post('/reenviar-invitacion/:userId', verifyToken, requireAdmin, async (req, res) => {
+  const conGuia = req.body?.con_guia !== false;
+  try {
+    const { data: user, error } = await supabase
+      .from('users')
+      .select('id, email, nombre_completo, idioma_preferido')
+      .eq('id', req.params.userId)
+      .eq('role', 'paciente')
+      .single();
+    if (error || !user) return res.status(404).json({ error: 'Paciente no encontrado' });
+
+    const { data: authData, error: authError } = await supabase.auth.admin.getUserById(user.id);
+    if (authError) return res.status(400).json({ error: 'No se pudo comprobar la cuenta' });
+    if (authData.user?.email_confirmed_at) {
+      return res.status(400).json({ error: 'Este paciente ya ha activado su cuenta' });
+    }
+
+    const activationToken = jwt.sign(
+      { id: user.id, email: user.email, type: 'activacion' },
+      process.env.JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    await sendWelcomeEmail(user.email, user.nombre_completo, activationToken, user.idioma_preferido, conGuia);
+    await audit(req, 'resend_invitation', 'auth', user.id);
+    res.json({ message: 'Invitación reenviada', email: user.email });
+  } catch (err) {
+    console.error('[reenviar-invitacion]', err.message);
+    res.status(500).json({ error: 'Error interno del servidor' });
+  }
+});
+
 // ── Activar cuenta (paciente establece contraseña) ───────────────────────────
 router.post('/activar', authLimiter, async (req, res) => {
   const { token, password } = req.body;

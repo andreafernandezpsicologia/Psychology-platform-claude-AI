@@ -102,6 +102,7 @@ export default function PacienteDetalle() {
   const [feedbackSerie, setFeedbackSerie] = useState(null);
   const [cierres, setCierres] = useState(null); // cuestionarios de fin de terapia
   const [enviandoCierre, setEnviandoCierre] = useState(false);
+  const [reenviandoInvitacion, setReenviandoInvitacion] = useState(false);
 
   const cargar = () => {
     setLoading(true);
@@ -229,6 +230,17 @@ export default function PacienteDetalle() {
       cargar();
     } catch (err) { toast.error('Error: ' + (err.response?.data?.error || '')); }
     finally { setSavingEstado(false); }
+  };
+
+  // Nuevo enlace de activación (7 días) para quien aún no ha activado su cuenta.
+  const reenviarInvitacion = async () => {
+    if (reenviandoInvitacion) return;
+    setReenviandoInvitacion(true);
+    try {
+      await api.post(`/auth/reenviar-invitacion/${id}`);
+      toast.success(t('patientDetail.invitacionReenviada', 'Invitación reenviada'));
+    } catch (err) { toast.error('Error: ' + (err.response?.data?.error || '')); }
+    finally { setReenviandoInvitacion(false); }
   };
 
   const eliminarPaciente = async () => {
@@ -415,6 +427,11 @@ export default function PacienteDetalle() {
             <p className="text-sm" style={{ color: 'var(--text)' }}>{paciente.email}</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {paciente.registrado === false && (
+              <Button variant="ghost" size="sm" loading={reenviandoInvitacion} onClick={reenviarInvitacion}>
+                ✉ {t('patientDetail.reenviarInvitacion', 'Reenviar invitación')}
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={verRgpd}>
               📄 {t('patientDetail.rgpdDescargar')}
             </Button>

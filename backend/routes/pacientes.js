@@ -106,6 +106,12 @@ router.get('/:id', verifyToken, requireAdmin, async (req, res) => {
       .single();
 
     if (error) return res.status(404).json({ error: 'Paciente no encontrado' });
+
+    // ¿Ha activado ya su cuenta? (vive en Supabase Auth, no en `users`). Sirve
+    // para mostrar en la ficha el botón de reenviar la invitación.
+    const { data: authData } = await supabase.auth.admin.getUserById(data.id);
+    data.registrado = !!authData?.user?.email_confirmed_at;
+
     audit(req, 'view_patient', 'patients', req.params.id);
     res.json(data);
   } catch (err) {

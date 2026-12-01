@@ -171,6 +171,8 @@
     "contratoEnviadoOk": "Contrato enviado por email al paciente",
     "rgpdAceptacion": "Consentimiento RGPD",
     "rgpdFecha": "Aceptado el",
+    "reenviarInvitacion": "Reenviar invitación",
+    "invitacionReenviada": "Invitación reenviada: le llegará un enlace nuevo válido 7 días",
     "rgpdDescargar": "Descargar documento de aceptación",
     "rgpdNoEncontrado": "No hay aceptación RGPD registrada"
   },

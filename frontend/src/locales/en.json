@@ -171,6 +171,8 @@
     "contratoEnviadoOk": "Contract emailed to the patient",
     "rgpdAceptacion": "GDPR Consent",
     "rgpdFecha": "Accepted on",
+    "reenviarInvitacion": "Resend invitation",
+    "invitacionReenviada": "Invitation resent: they will get a new link valid for 7 days",
     "rgpdDescargar": "Download acceptance document",
     "rgpdNoEncontrado": "No GDPR acceptance found"
   },

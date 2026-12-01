@@ -171,6 +171,8 @@
     "contratoEnviadoOk": "Kontrakten er sendt til patienten pr. e-mail",
     "rgpdAceptacion": "GDPR-samtykke",
     "rgpdFecha": "Accepteret den",
+    "reenviarInvitacion": "Send invitation igen",
+    "invitacionReenviada": "Invitationen er sendt igen: et nyt link, gyldigt i 7 dage",
     "rgpdDescargar": "Download acceptdokument",
     "rgpdNoEncontrado": "Ingen GDPR-accept fundet"
   },
